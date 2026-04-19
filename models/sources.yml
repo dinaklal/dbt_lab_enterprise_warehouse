@@ -1,0 +1,32 @@
+version: 2
+
+sources:
+  - name: ecommerce_raw
+    database: stoked-clone-485311-t6
+    schema: ecommerce_raw
+    description: Raw e-commerce data loaded from operational systems
+    
+    tables:
+      - name: raw_customers
+        description: Raw customer information
+        columns:
+          - name: customer_id
+            description: Unique customer identifier
+            
+      - name: raw_products
+        description: Raw product catalog
+        columns:
+          - name: product_id
+            description: Unique product identifier      
+            
+      - name: raw_returns
+        description: Raw return records
+        columns:
+          - name: return_id
+            description: Unique return identifier
+
+      - name: raw_orders
+        description: Raw order transactions
+        freshness:
+          warn_after: {count: 6, period: hour}
+          error_after: {count: 12, period: hour}

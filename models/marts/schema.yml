@@ -1,0 +1,241 @@
+version: 2
+
+models:
+  - name: mart_customer_360
+    description: |
+      # Customer 360 Analytics Mart
+      
+      This mart provides a complete view of customer behavior and lifecycle.
+      
+      ## Use Cases
+      - Customer segmentation analysis
+      - Lifetime value reporting
+      - Churn prediction modeling
+      - Marketing campaign targeting
+      
+      ## Refresh Schedule
+      - Updated daily at 6 AM UTC
+      - Materialized as table with clustering on country and segment
+      
+      ## Data Quality
+      - All customers from stg_customers are included
+      - Customers with no orders show 0 for order metrics
+      - Segmentation based on recency of last order
+      
+    columns:
+      - name: customer_id
+        description: Unique customer identifier (UUID)
+        tests:
+          - unique
+          - not_null
+          
+      - name: customer_name
+        description: Full name of the customer
+        
+      - name: email
+        description: Customer email address (lowercase, trimmed)
+        tests:
+          - unique
+          - not_null
+          
+      - name: country
+        description: Customer country code (ISO 2-letter, uppercase)
+        
+      - name: signup_date
+        description: Date when customer created their account
+        
+      - name: total_orders
+        description: Total number of orders placed (all statuses)
+        
+      - name: completed_orders
+        description: Number of successfully completed orders
+        
+      - name: cancelled_orders
+        description: Number of cancelled orders
+        
+      - name: pending_orders
+        description: Number of orders still pending fulfillment
+        
+      - name: lifetime_value
+        description: Total revenue from all completed orders (excludes cancelled/pending)
+        tests:
+          - not_null
+          - revenue_positive
+          
+      - name: avg_order_value
+        description: Average amount per completed order
+        
+      - name: first_order_date
+        description: Date of customer's first order (any status)
+        
+      - name: last_order_date
+        description: Date of customer's most recent order (any status)
+        
+      - name: customer_lifetime_days
+        description: Number of days between first and last order
+        
+      - name: days_since_last_order
+        description: Number of days since the customer's last order
+        
+      - name: customer_segment
+        description: |
+          Customer lifecycle segment based on recency:
+          - **Active**: Ordered in last 30 days
+          - **At Risk**: Last order 30-90 days ago
+          - **Churned**: No orders in 90+ days
+          - **Never Ordered**: Signed up but never purchased
+        tests:
+          - accepted_values:
+              values: ['Active', 'At Risk', 'Churned', 'Never Ordered']
+              
+      - name: days_since_signup
+        description: Number of days since customer signed up
+        
+      - name: updated_at
+        description: Timestamp when this record was last updated
+          
+  - name: fct_orders
+    description: |
+      # Orders Fact Table
+      
+      Incremental fact table containing all order transactions with enriched 
+      customer and product context. This is the primary table for order analysis.
+      
+      ## Materialization
+      - Incremental model (only processes new/updated orders)
+      - Partitioned by order_date (daily granularity)
+      - Clustered by status and customer_id
+      
+      ## Update Strategy
+      - Runs daily to capture new orders
+      - Uses loaded_at timestamp to identify new records
+      - Unique key: order_id
+      
+    columns:
+      - name: order_id
+        description: Unique order identifier (ORD-XXXXXX format)
+        tests:
+          - unique
+          - not_null
+          
+      - name: customer_id
+        description: Foreign key to customer dimension
+        tests:
+          - not_null
+          
+      - name: customer_country
+        description: Customer's country at time of order
+        
+      - name: product_id
+        description: Foreign key to product dimension
+        tests:
+          - not_null
+          
+      - name: product_name
+        description: Product name at time of order
+        
+      - name: product_category
+        description: Product category at time of order
+        
+      - name: order_date
+        description: Date when order was placed
+        tests:
+          - not_null
+          
+      - name: status
+        description: |
+          Order status:
+          - completed: Order fulfilled successfully
+          - pending: Order awaiting fulfillment
+          - cancelled: Order cancelled by customer or system
+        tests:
+          - accepted_values:
+              values: ['completed', 'pending', 'cancelled']
+              
+      - name: amount
+        description: Order amount in USD
+        
+      - name: product_price
+        description: Product's list price at time of order
+        
+      - name: return_date
+        description: Date when order was returned (NULL if not returned)
+        
+      - name: return_reason
+        description: Reason for return (defective/wrong_item/not_satisfied)
+        
+      - name: is_returned
+        description: Boolean flag indicating if order was returned
+        
+      - name: days_since_signup_at_order
+        description: Number of days between customer signup and this order
+        
+      - name: loaded_at
+        description: Timestamp when order was loaded into warehouse
+              
+  - name: dim_products
+    description: |
+      # Products Dimension Table
+      
+      Product dimension with performance metrics and categorization.
+      Combines product catalog data with aggregated sales performance.
+      
+      ## Use Cases
+      - Product performance analysis
+      - Inventory planning
+      - Category analysis
+      - Return rate monitoring
+      
+    columns:
+      - name: product_id
+        description: Unique product identifier (PROD-XXXX format)
+        tests:
+          - unique
+          - not_null
+          
+      - name: product_name
+        description: Product display name
+        
+      - name: category
+        description: Product category (Electronics/Clothing/Home/Sports/Books)
+        
+      - name: price
+        description: Current product price in USD
+        
+      - name: is_active
+        description: Boolean flag indicating if product is currently available for sale
+        
+      - name: total_orders
+        description: Total number of orders containing this product (all statuses)
+        
+      - name: completed_orders
+        description: Number of completed orders containing this product
+        
+      - name: total_revenue
+        description: Total revenue generated from completed orders
+        
+      - name: avg_order_value
+        description: Average order amount for orders containing this product
+        
+      - name: unique_customers
+        description: Number of distinct customers who ordered this product
+        
+      - name: total_returns
+        description: Number of times this product was returned
+        
+      - name: return_rate_pct
+        description: Percentage of completed orders that were returned (0-100)
+        
+      - name: performance_tier
+        description: |
+          Product performance classification:
+          - **High Performer**: Revenue >= $10,000
+          - **Medium Performer**: Revenue >= $5,000
+          - **Low Performer**: Revenue > $0
+          - **No Sales**: No revenue generated
+        tests:
+          - accepted_values:
+              values: ['High Performer', 'Medium Performer', 'Low Performer', 'No Sales']
+              
+      - name: updated_at
+        description: Timestamp when this record was last updated
